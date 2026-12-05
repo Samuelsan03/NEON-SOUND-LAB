@@ -353,7 +353,38 @@ input[type="range"].slider-green::-moz-range-thumb {
   padding: 18px 20px;
   transition: all 0.3s;
 }
-.slider-row:hover { border-color: rgba(255, 0, 110, 0.3); }
+ .slider-row:hover { border-color: rgba(255, 0, 110, 0.3); }
+
+/* ============ VALORES EDITABLES (clic para escribir) ============ */
+.value-input {
+  font-family: 'Audiowide', cursive;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 2px 8px;
+  width: 92px;
+  text-align: center;
+  cursor: text;
+  outline: none;
+  transition: all 0.2s ease;
+  color: inherit;
+}
+.value-input:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+}
+.value-input:focus {
+  border-color: var(--neon-cyan);
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 14px rgba(0, 245, 255, 0.35);
+}
+.value-input.invalid {
+  border-color: #ff4444;
+  box-shadow: 0 0 10px rgba(255, 68, 68, 0.45);
+}
+.value-input::selection { background: rgba(255, 0, 110, 0.5); }
 
 select {
   background: rgba(20, 5, 40, 0.8);
@@ -547,7 +578,7 @@ select:focus { border-color: var(--neon-cyan); box-shadow: 0 0 10px rgba(0, 245,
               </div>
             </div>
             <div class="flex items-center gap-2">
-              <span id="speedValue" class="display-font text-xl neon-pink">1.00x</span>
+              <input id="speedValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1.00x" title="Clic para escribir — 0.50x a 2.00x" aria-label="Velocidad, escribe un valor entre 0.50x y 2.00x" class="value-input display-font text-xl neon-pink">
             </div>
           </div>
           <input type="range" id="speedSlider" min="50" max="200" value="100" step="1" class="neon-slider">
@@ -569,7 +600,7 @@ select:focus { border-color: var(--neon-cyan); box-shadow: 0 0 10px rgba(0, 245,
               </div>
             </div>
             <div class="flex items-center gap-2">
-              <span id="reverbValue" class="display-font text-xl neon-cyan">0%</span>
+              <input id="reverbValue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="0%" title="Clic para escribir — 0% a 100%" aria-label="Reverb, escribe un valor entre 0% y 100%" class="value-input display-font text-xl neon-cyan">
             </div>
           </div>
           <input type="range" id="reverbSlider" min="0" max="100" value="0" step="1" class="neon-slider slider-cyan">
@@ -591,7 +622,7 @@ select:focus { border-color: var(--neon-cyan); box-shadow: 0 0 10px rgba(0, 245,
               </div>
             </div>
             <div class="flex items-center gap-2">
-              <span id="pitchValue" class="display-font text-xl neon-yellow">0 st</span>
+              <input id="pitchValue" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="0 st" title="Clic para escribir — -12 a +12 st" aria-label="Pitch, escribe un valor entre -12 y +12 st" class="value-input display-font text-xl neon-yellow">
             </div>
           </div>
           <input type="range" id="pitchSlider" min="-12" max="12" value="0" step="1" class="neon-slider slider-yellow">
@@ -613,7 +644,7 @@ select:focus { border-color: var(--neon-cyan); box-shadow: 0 0 10px rgba(0, 245,
               </div>
             </div>
             <div class="flex items-center gap-2">
-              <span id="hz432Value" class="display-font text-xl neon-green">0%</span>
+              <input id="hz432Value" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="0%" title="Clic para escribir — 0% a 100%" aria-label="Afinación 432Hz, escribe un valor entre 0% y 100%" class="value-input display-font text-xl neon-green">
             </div>
           </div>
           <input type="range" id="hz432Slider" min="0" max="100" value="0" step="1" class="neon-slider slider-green">
@@ -1970,6 +2001,114 @@ hz432Slider.addEventListener('input', (e) => {
   refreshAllDisplays();
 });
 
+// ============ VALORES EDITABLES (clic en el valor x0.0 y escribir) ============
+// Cada valor (speed / reverb / pitch / 432Hz) ahora es un <input>:
+// clic -> selecciona todo el texto, escribes el número y Enter / clic fuera lo aplica.
+// Acepta con o sin sufijo: "1.25", "1.25x", "50", "50%", "+2", "-3 st", etc.
+// Mientras escribes se aplica en vivo si el número es válido y está en rango.
+// Al salir / Enter, si está fuera de rango se ajusta al límite; si está vacío o no es número, se restaura el valor anterior.
+
+function extractNumber(raw) {
+  if (raw == null) return NaN;
+  const cleaned = String(raw).replace(',', '.');
+  const m = cleaned.match(/[+-]?\d+(?:\.\d+)?/);
+  return m ? parseFloat(m[0]) : NaN;
+}
+
+function setupEditableValue(inputEl, { min, max, parse, format, apply }) {
+  function commit() {
+    const v = parse(inputEl.value);
+    if (isNaN(v)) {
+      inputEl.value = format();
+      inputEl.classList.remove('invalid');
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, v));
+    apply(clamped);
+    inputEl.classList.remove('invalid');
+    if (document.activeElement !== inputEl) inputEl.value = format();
+  }
+  function live() {
+    const v = parse(inputEl.value);
+    if (isNaN(v) || v < min || v > max) {
+      inputEl.classList.add('invalid');
+      return;
+    }
+    inputEl.classList.remove('invalid');
+    apply(v);
+  }
+  inputEl.addEventListener('focus', () => inputEl.select());
+  inputEl.addEventListener('click', () => { if (document.activeElement === inputEl) inputEl.select(); });
+  inputEl.addEventListener('input', live);
+  inputEl.addEventListener('change', commit);
+  inputEl.addEventListener('blur', () => {
+    commit();
+    inputEl.classList.remove('invalid');
+  });
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); inputEl.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); inputEl.value = format(); inputEl.classList.remove('invalid'); inputEl.blur(); }
+  });
+}
+
+// Slowed / Velocidad: 0.50x — 2.00x
+setupEditableValue(speedValueEl, {
+  min: 0.5, max: 2.0,
+  parse: (raw) => extractNumber(raw),
+  format: () => state.speed.toFixed(2) + 'x',
+  apply: (v) => {
+    const newSpeed = Math.round(v * 100) / 100;
+    if (newSpeed === state.speed) { speedSlider.value = Math.round(newSpeed * 100); return; }
+    const oldSpeed = state.speed;
+    state.speed = newSpeed;
+    speedSlider.value = Math.round(newSpeed * 100);
+    if (isPlaying) {
+      const elapsed = (audioContext.currentTime - startTime) * oldSpeed;
+      startTime = audioContext.currentTime - elapsed / newSpeed;
+      if (sourceNode) sourceNode.playbackRate.value = newSpeed;
+    }
+    refreshAllDisplays();
+  }
+});
+
+// Reverb: 0% — 100%
+setupEditableValue(reverbValueEl, {
+  min: 0, max: 100,
+  parse: (raw) => extractNumber(raw),
+  format: () => Math.round(state.reverb * 100) + '%',
+  apply: (v) => {
+    state.reverb = Math.round(v) / 100;
+    reverbSlider.value = Math.round(v);
+    refreshAllDisplays();
+  }
+});
+
+// Pitch: -12 — +12 st
+setupEditableValue(pitchValueEl, {
+  min: -12, max: 12,
+  parse: (raw) => extractNumber(raw),
+  format: () => (state.pitch >= 0 ? '+' : '') + state.pitch + ' st',
+  apply: (v) => {
+    state.pitch = Math.round(v);
+    pitchSlider.value = state.pitch;
+    if (sourceNode) sourceNode.detune.value = getTotalDetune();
+    refreshAllDisplays();
+  }
+});
+
+// 432Hz: 0% — 100%
+setupEditableValue(hz432ValueEl, {
+  min: 0, max: 100,
+  parse: (raw) => extractNumber(raw),
+  format: () => Math.round(state.hz432 * 100) + '%',
+  apply: (v) => {
+    state.hz432 = Math.round(v) / 100;
+    hz432Slider.value = Math.round(v);
+    if (sourceNode) sourceNode.detune.value = getTotalDetune();
+    refreshAllDisplays();
+  }
+});
+
 // ============ TOGGLE 285Hz (Solfeggio - interruptor ON/OFF) ============
 function toggle285Hz() {
   state.hz285 = !state.hz285;
@@ -2005,11 +2144,16 @@ hz285Toggle.addEventListener('keydown', (e) => {
   }
 });
 
+function setValueInput(el, formatted) {
+  // No sobrescribir mientras el usuario está escribiendo en ese campo
+  if (document.activeElement !== el) el.value = formatted;
+}
+
 function updateUI() {
-  speedValueEl.textContent = state.speed.toFixed(2) + 'x';
-  reverbValueEl.textContent = Math.round(state.reverb * 100) + '%';
-  pitchValueEl.textContent = (state.pitch >= 0 ? '+' : '') + state.pitch + ' st';
-  hz432ValueEl.textContent = Math.round(state.hz432 * 100) + '%';
+  setValueInput(speedValueEl, state.speed.toFixed(2) + 'x');
+  setValueInput(reverbValueEl, Math.round(state.reverb * 100) + '%');
+  setValueInput(pitchValueEl, (state.pitch >= 0 ? '+' : '') + state.pitch + ' st');
+  setValueInput(hz432ValueEl, Math.round(state.hz432 * 100) + '%');
   // Sincroniza el estado visual del toggle 285Hz (sin disparar el evento)
   updateHz285UI();
 }
